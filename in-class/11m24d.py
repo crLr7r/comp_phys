@@ -192,3 +192,41 @@ for a in alpha:
     test_score.append(m.score(x_test_s, y_test))
 
 plt.figure()
+plt.grid(linestyle='--')
+plt.plot(alpha, train_score, label="Train Score")
+plt.plot(alpha, test_score, label="Test Score")
+plt.title("Ridge Score (Boston, degree=2, manual standardization)")
+plt.legend(loc="best")
+plt.xlabel("Alpha")
+plt.ylabel("R^2 Score")
+plt.ylim(0, 1)
+plt.show()
+
+# 6) 계수 크기 비교 (표준화 공간 계수)
+coef_ridge01 = ridge01.coef_
+coef_ridge05 = ridge05.coef_
+coef_ridge1 = ridge1.coef_
+coef_ridge10 = ridge10.coef_
+
+# 공정 비교용: OLS도 표준화 공간에서 다시 학습
+reg_std = LinearRegression().fit(x_train_s, y_train)
+W_std = reg_std.coef_
+
+plt.figure(figsize=(13, 7))
+plt.plot(W,'p', label="OLS (no scaling)")
+plt.plot(W_std,'x', label="OLS (std space)")
+plt.plot(coef_ridge01, '.', label="Ridge alpha=0.1 (std)")
+plt.plot(coef_ridge05, 'v', label="Ridge alpha=0.5 (std)")
+plt.plot(coef_ridge1, 'o', label="Ridge alpha=1 (std)")
+plt.plot(coef_ridge10, 'P', label="Ridge alpha=10 (std)")
+
+stacked = np. concatenate([W, W_std, coef_ridge01, coef_ridge05, coef_ridge1, coef_ridge10])
+max_abs = np.max(np.abs(stacked))
+plt.ylim(-1.1* max_abs, 1.1 * max_abs)
+
+plt.legend(loc='center', bbox_to_anchor=(1.2, 0.5))
+plt.ylabel("W values")
+plt.title("Coefficient Comparison (Boston degree=2, std space)")
+plt.tight_layout()
+plt.show()
+
