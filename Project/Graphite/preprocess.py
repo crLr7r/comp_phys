@@ -31,10 +31,11 @@ synonyms = {
     "conducting polymer films": "conducting polymers"
 }
 
+SUBJECT = "graphite"
 def normalize_keyword(keywords):
     keywords = {k.lower().strip() for k in keywords} # set를 사용해서 중복 제거
     keywords = {synonyms.get(k,k) for k in keywords}
-    keywords.discard("graphite")  # 공통으로 존재하는 keyword는 배제
+    keywords.discard(SUBJECT.lower().strip())  # 공통으로 존재하는 keyword는 배제
 
     return keywords
 

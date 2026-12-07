@@ -2,6 +2,9 @@ import networkx as nx
 import matplotlib.pyplot as plt
 import numpy as np
 
+EVENT = 2004
+SUBJECT = 'graphite'
+
 def draw_network(G, communities):
     node_count = nx.get_node_attributes(G, 'count')
     if not node_count:
@@ -87,6 +90,107 @@ def draw_aggregated_network(H):
     plt.axis("off")
     plt.show()
 
+def draw_consensus_network(
+    G,
+    communities,
+    title=None,
+    largest_component=True,
+    top_labels_per_community=3,
+    seed=42
+):
+    """
+    Consensus network 시각화
+    - G: consensus graph
+    - communities: Louvain 등으로 얻은 community list
+    - largest_component=True 이면 가장 큰 connected component만 그림
+    - 각 community에서 weighted degree가 큰 keyword 몇 개만 label 표시
+    """
+
+    G = G.copy()
+
+    if largest_component and G.number_of_nodes() > 0:
+        largest = max(nx.connected_components(G), key=len)
+        G = G.subgraph(largest).copy()
+
+        communities = [
+            set(c) & set(G.nodes)
+            for c in communities
+        ]
+        #communities = [c for c in communities if len(c) > 0]
+
+    weighted_degree = dict(G.degree(weight="weight"))
+
+    membership = {}
+    for i, community in enumerate(communities):
+        for node in community:
+            membership[node] = i
+
+    node_colors = [membership.get(n, -1) for n in G.nodes]
+
+    # 노드 크기: weighted degree 기반
+    max_degree = max(weighted_degree.values(), default=1) or 1
+
+    node_sizes = [
+        30 + 350 * weighted_degree[n] / max_degree
+        for n in G.nodes
+    ]
+
+    # edge width 정규화
+    edge_weights = [d["weight"] for _, _, d in G.edges(data=True)]
+    if edge_weights:
+        max_w = max(edge_weights)
+        widths = [0.5 + 4 * (w / max_w) for w in edge_weights]
+    else:
+        widths = []
+
+    # label은 각 community에서 중심적인 keyword 몇 개만
+    labels = {}
+    for community in communities:
+        ranked = sorted(
+            community,
+            key=lambda n: weighted_degree.get(n, 0),
+            reverse=True
+        )
+        for node in ranked[:top_labels_per_community]:
+            labels[node] = node
+
+    pos = nx.spring_layout(
+        G,
+        weight="weight",
+        k=1.5 / np.sqrt(max(G.number_of_nodes(), 1)),
+        iterations=300,
+        seed=seed
+    )
+
+    plt.figure(figsize=(14, 11))
+
+    nx.draw_networkx_edges(
+        G, pos,
+        width=widths,
+        alpha=0.25
+    )
+
+    nx.draw_networkx_nodes(
+        G, pos,
+        node_color=node_colors,
+        cmap=plt.cm.tab20,
+        node_size=node_sizes,
+        alpha=0.9
+    )
+
+    nx.draw_networkx_labels(
+        G, pos,
+        labels=labels,
+        font_size=8
+    )
+
+    if title is not None:
+        plt.title(title)
+
+    plt.axis("off")
+    plt.tight_layout()
+    plt.show()
+
 def draw_consensus_matrix(P, T):
     # 동시 관측 횟수가 너무 적은 경우 제외
     display = np.where(T >= 50, P, np.nan)
@@ -130,7 +234,7 @@ def draw_energy_trend(summary):
         )
 
         ax.axvline(
-            2004, color="red",
+            EVENT, color="red",
             linestyle="--", alpha=0.6
         )
 
@@ -145,7 +249,7 @@ def draw_energy_trend(summary):
     axes[-1].set_xticks(summary["year"])
 
     plt.tight_layout()
-    plt.savefig(f"energy_trend.png")
+    plt.savefig(f"{SUBJECT}_energy_trend.png")
     plt.show()
 
 
@@ -192,7 +296,7 @@ def draw_energy_null(summary, col):
 
     for ax in axes:
         ax.axvline(
-            2004, color="red",
+            EVENT, color="red",
             linestyle="--", alpha=0.6
         )
         ax.grid(alpha=0.2)
@@ -234,7 +338,7 @@ def draw_energy_fluctuation(summary):
         )
 
         ax.axvline(
-            2004, color="red",
+            EVENT, color="red",
             linestyle="--", alpha=0.6
         )
 
@@ -275,7 +379,7 @@ def draw_relative_perturbation(H0, hamiltonians):
     plt.plot(years, P_site, "o-", label="On-site")
     plt.plot(years, P_hop, "o-", label="Hopping")
 
-    plt.axvline(2004, color="red", linestyle="--")
+    plt.axvline(EVENT, color="red", linestyle="--")
 
     plt.xlabel("Year")
     plt.ylabel("Relative perturbation strength")
@@ -283,3 +387,292 @@ def draw_relative_perturbation(H0, hamiltonians):
     plt.grid(alpha=0.2)
     plt.tight_layout()
     plt.show()
+
+
+def draw_coupling_decomposition(J0, hamiltonians):
+
+    years = [np.mean(p) for p in hamiltonians]
+    mask = ~np.eye(len(J0), dtype=bool)
+
+    scale0 = J0[mask].mean()
+    R0 = J0 / scale0
+
+    P_scale = []
+    P_structure = []
+
+    for d in hamiltonians.values():
+
+        J = d["J"]
+
+        scale = J[mask].mean()
+        R = J / scale
+
+        P_scale.append(scale / scale0 - 1)
+
+        P_structure.append(
+            np.linalg.norm(R - R0)
+            / np.linalg.norm(R0)
+        )
+
+    plt.figure(figsize=(10, 5))
+
+    plt.plot(years, P_scale, "o-",
+             label="Coupling scale")
+
+    plt.plot(years, P_structure, "o-",
+             label="Coupling structure")
+
+    plt.axvline(EVENT, color="red", linestyle="--")
+    plt.axhline(0, color="gray", linestyle="--")
+
+    plt.xlabel("Year")
+    plt.ylabel("Relative change")
+    plt.legend()
+    plt.tight_layout()
+    plt.show()
+
+def draw_coupling_structure(J0, hamiltonians):
+
+    years = [np.mean(p) for p in hamiltonians]
+    n = len(J0)
+
+    mask = ~np.eye(n, dtype=bool)
+
+    R0 = J0 / J0[mask].mean()
+
+    pairs = [(i, j) for i in range(n)
+             for j in range(i + 1, n)]
+
+    changes = []
+
+    for d in hamiltonians.values():
+
+        J = d["J"]
+        R = J / J[mask].mean()
+
+        changes.append([
+            R[i, j] - R0[i, j]
+            for i, j in pairs
+        ])
+
+    changes = np.array(changes).T
+    vmax = np.max(np.abs(changes))
+
+    plt.figure(figsize=(12, 8))
+
+    plt.imshow(
+        changes,
+        aspect="auto",
+        cmap="RdBu_r",
+        vmin=-vmax,
+        vmax=vmax
+    )
+
+    plt.xticks(range(len(years)), years, rotation=45)
+    plt.yticks(
+        range(len(pairs)),
+        [f"{i}-{j}" for i, j in pairs]
+    )
+
+    plt.axvline(
+        np.interp(EVENT, years, np.arange(len(years))),
+        color="black", linestyle="--"
+    )
+
+    plt.colorbar(label="Coupling structure change")
+    plt.xlabel("Year")
+    plt.ylabel("Community pair")
+    plt.tight_layout()
+    plt.show()
+
+def draw_eigenspectrum(H0, hamiltonians):
+
+    years = np.array([np.mean(p) for p in hamiltonians])
+
+    E0 = np.linalg.eigvalsh(H0)
+
+    E = np.array([
+        d["eigenvalues"]
+        for d in hamiltonians.values()
+    ])
+
+    fig, axes = plt.subplots(3, 1, figsize=(10, 12),
+                             sharex=True)
+
+    # 1. Eigenspectrum
+    for n in range(len(E0)):
+        axes[0].plot(years, E[:, n], "o-", label=f"E{n}")
+
+    axes[0].set_ylabel("Eigenenergy")
+    axes[0].legend(ncol=4)
+
+    # 2. Lowest spectral gap
+    gap = E[:, 1] - E[:, 0]
+    gap0 = E0[1] - E0[0]
+
+    axes[1].plot(years, gap, "o-")
+    axes[1].axhline(gap0, color="gray", linestyle="--")
+    axes[1].set_ylabel("Spectral gap")
+
+    # 3. Spectral bandwidth
+    width = E[:, -1] - E[:, 0]
+    width0 = E0[-1] - E0[0]
+
+    axes[2].plot(years, width, "o-")
+    axes[2].axhline(width0, color="gray", linestyle="--")
+    axes[2].set_ylabel("Spectral bandwidth")
+
+    for ax in axes:
+        ax.axvline(EVENT, color="red", linestyle="--")
+        ax.grid(alpha=0.2)
+
+    axes[-1].set_xlabel("Year")
+
+    plt.tight_layout()
+    plt.show()
+
+def draw_reduced_eigenspectrum(H0, hamiltonians):
+
+    years = np.array([np.mean(p) for p in hamiltonians])
+
+    E0 = np.linalg.eigvalsh(H0)[1:]
+
+    E = np.array([
+        d["eigenvalues"][1:]
+        for d in hamiltonians.values()
+    ])
+
+    fig, axes = plt.subplots(
+        3, 1, figsize=(10, 12), sharex=True
+    )
+
+    # 1. Eigenspectrum excluding ground state
+    for n in range(E.shape[1]):
+        axes[0].plot(
+            years, E[:, n], "o-", label=f"E{n+1}"
+        )
+
+    axes[0].set_ylabel("Eigenenergy")
+    axes[0].legend(ncol=3)
+
+    # 2. Adjacent spectral gaps
+    gaps = np.diff(E, axis=1)
+
+    for n in range(gaps.shape[1]):
+        axes[1].plot(
+            years, gaps[:, n], "o-",
+            label=f"E{n+2}-E{n+1}"
+        )
+
+    axes[1].set_ylabel("Adjacent spectral gap")
+    axes[1].legend(ncol=3)
+
+    # 3. Reduced spectral bandwidth
+    width = E[:, -1] - E[:, 0]
+    width0 = E0[-1] - E0[0]
+
+    axes[2].plot(years, width, "o-")
+    axes[2].axhline(
+        width0, color="gray", linestyle="--"
+    )
+    axes[2].set_ylabel("Reduced spectral bandwidth")
+
+    for ax in axes:
+        ax.axvline(EVENT, color="red", linestyle="--")
+        ax.grid(alpha=0.2)
+
+    axes[-1].set_xlabel("Year")
+
+    plt.tight_layout()
+    plt.show()
+
+    # weights = np.array([
+    #     np.abs(d["eigenvectors"]) ** 2
+    #     for d in hamiltonians.values()
+    # ])
+    #
+    # for weight in weights: print(weight[3])
+
+def draw_eigenstate_overlap(hamiltonians, n=3):
+
+    years = np.array([np.mean(p) for p in hamiltonians])
+
+    U = np.array([
+        d["eigenvectors"]
+        for d in hamiltonians.values()
+    ])
+
+    overlap = np.array([
+        np.abs(U[i][:, n].conj() @ U[i+1])**2
+        for i in range(len(U)-1)
+    ])
+
+    plt.figure(figsize=(12, 5))
+
+    plt.imshow(
+        overlap.T,
+        aspect="auto",
+        cmap="viridis",
+        vmin=0, vmax=1
+    )
+
+    plt.xticks(
+        range(len(years)-1),
+        [f"{a:g} → {b:g}"
+         for a, b in zip(years[:-1], years[1:])],
+        rotation=45
+    )
+
+    plt.yticks(
+        range(U.shape[2]),
+        [f"E{i}" for i in range(U.shape[2])]
+    )
+
+    plt.colorbar(label="Squared overlap")
+    plt.title(f"Temporal overlap of eigenstate {n}")
+    plt.tight_layout()
+    plt.show()
+
+def draw_eigenstate_mixing(hamiltonians):
+
+    periods = sorted(hamiltonians)
+    years = np.array([np.mean(p) for p in periods])
+
+    U = np.array([
+        hamiltonians[p]["eigenvectors"]
+        for p in periods
+    ])
+
+    K = U.shape[2]
+
+    F = np.array([
+        np.abs(U[i].conj().T @ U[i+1])**2
+        for i in range(len(U)-1)
+    ])
+
+    entropy = -np.sum(
+        F * np.log(np.clip(F, 1e-15, 1)),
+        axis=2
+    ) / np.log(K)
+
+    mixing = entropy.mean(axis=1)
+
+    # 두 분석 시점 사이의 중간 연도
+    t = (years[:-1] + years[1:]) / 2
+
+    plt.figure(figsize=(10, 5))
+
+    plt.plot(t, mixing, "o-",
+             label="Eigenstate mixing entropy")
+
+    plt.axvline(EVENT, color="red", linestyle="--")
+
+    plt.ylim(0, 1)
+    plt.xlabel("Year")
+    plt.ylabel("Mixing entropy")
+    plt.legend()
+    plt.grid(alpha=0.2)
+    plt.tight_layout()
+    plt.show()
+
+    return t, mixing

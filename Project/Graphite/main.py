@@ -1,424 +1,383 @@
 from pathlib import Path
 import os
 import pickle
+
 import numpy as np
 import pandas as pd
-from sentence_transformers import SentenceTransformer
+import matplotlib.pyplot as plt
+import networkx as nx
+
 import consensus as con
 import network_analysis as na
 import preprocess as pre
 import energy_model as em
 import visualization as vis
-import matplotlib.pyplot as plt
 
-SUBJECT = "graphite"
-REFERENCE = (1990, 1992)
+SUBJECT = 'superconductivity'
 
-PERIODS = [
-    (year, year + 1)
-    for year in range(REFERENCE[1] + 1, 2017, 2)
-]
+pre.SUBJECT = SUBJECT
+vis.SUBJECT = SUBJECT
+SUBJECT_CONFIG = {
+    "graphite": {
+        "reference": (1990, 1992),
+        "end_year": 2016,
+        "event_year": 2004,
+    },
+    "hgte": {
+        "reference": (1993, 1995),
+        "end_year": 2019,
+        "event_year": 2007,
+    },
+    "higgs boson": {
+        "reference": (1998, 2000),
+        "end_year": 2024,
+        "event_year": 2012,
+    },
+    "perovskite": {
+    "reference": (1998, 2000),
+    "end_year": 2024,
+    "event_year": 2012,
+    },
+
+    "superconductivity": {
+        "reference": (1994, 1996),
+        "end_year": 2020,
+        "event_year": 2008,
+    },
+
+    "laser cooling": {
+        "reference": (1981, 1983),
+        "end_year": 2007,
+        "event_year": 1995,
+    },
+}
+CFG = SUBJECT_CONFIG[SUBJECT]
+
+REFERENCE = CFG["reference"]
+END_YEAR = CFG["end_year"]
+EVENT_YEAR = CFG["event_year"]
+vis.EVENT = EVENT_YEAR
+
+WINDOW = 2
+PERIODS = [(y, y + WINDOW - 1)
+           for y in range(REFERENCE[1] + 1, END_YEAR - WINDOW + 2, WINDOW)]
 THRESHOLD = 0.2
+MIN_NODE_COUNT = 3
 MIN_AFFINITY = 0.1
 GAMMA = 1.0
 CORE_WEIGHTED = True
+MODEL_NAME = 'all-MiniLM-L6-v2'
+
+# False: reuse saved results for the same configuration.
+RECALCULATE = True
+RECALCULATE_CONSENSUS = True
+ALLOW_LEGACY_CACHE = False  # Plot old files only after checking their settings.
+RUN_FLUCTUATION = False
+RUN_NULL = False
+SHOW_PLOTS = False
+SHOW_CONSENSUS = True
+
+ENERGIES = ('border', 'novelty', 'insertion')
+OUTPUT = Path('energy_data')
+CONFIG = (SUBJECT, REFERENCE, tuple(PERIODS), THRESHOLD, MIN_NODE_COUNT,
+          MIN_AFFINITY, GAMMA, CORE_WEIGHTED, MODEL_NAME)
 
 
 def load_papers(start, end):
     papers = []
     for year in range(start, end + 1):
-        papers.extend(pd.read_json(f'data/{SUBJECT}_{year}.json').to_dict(orient='records'))
+        df = pd.read_json(f'data/{SUBJECT}_{year}.json')
+        papers.extend({'keywords': k} for k in df['keywords'])
     return papers
 
 
 def observed_keywords(papers):
-    # Include rare keywords in historical vocabulary, not just graph nodes.
     seen = set()
     for paper in papers:
-        seen.update(pre.normalize_keyword({k['display_name'] for k in (paper['keywords'] or [])}))
+        seen.update(pre.normalize_keyword({
+            k['display_name'] for k in (paper['keywords'] or [])
+        }))
     return seen
 
 
-def save_results(period, results, reference):
+def save_pickle(name, data):
+    with (OUTPUT / name).open('wb') as f:
+        pickle.dump(data, f)
+
+
+def load_pickle(name):
+    with (OUTPUT / name).open('rb') as f:
+        return pickle.load(f)
+
+
+def save_summary(summary):
+    summary.to_csv(OUTPUT / f'{SUBJECT}_energy_summary.csv', index=False)
+
+
+def save_results(period, result, reference):
     df = pd.DataFrame({
-        'keyword': results['keywords'],
-        'border_energy': results['border'],
-        'novelty_energy': results['novelty'],
-        'insertion_energy': results['insertion'],
-        'contextual_valid': results['contextual_valid'],
-        'affinity_valid': results['affinity_valid'],
+        'keyword': result['keywords'],
+        **{f'{col}_energy': result[col] for col in ENERGIES},
+        'contextual_valid': result['contextual_valid'],
+        'affinity_valid': result['affinity_valid'],
     })
     for a in range(len(reference['labels'])):
-        df[f'cosine_{a}'] = results['cosine'][:, a]
-        df[f'affinity_{a}'] = results['affinity'][:, a]
-    path = Path('energy_data') / f'keywords_{period[0]}_{period[1]}.csv'
-    df.to_csv(path, index=False, encoding='utf-8-sig')
+        for col in ('cosine', 'affinity'):
+            df[f'{col}_{a}'] = result[col][:, a]
+    df.to_csv(OUTPUT / f'{SUBJECT}_keywords_{period[0]}_{period[1]}.csv',
+              index=False, encoding='utf-8-sig')
     print(f'\n{period}: {len(df)} keywords')
-    for col in ['border_energy', 'novelty_energy', 'insertion_energy']:
-        print(f'{col}: {df[col].mean():.4f} (valid {df[col].count()}/{len(df)})')
+    for col in ENERGIES:
+        v = df[f'{col}_energy']
+        print(f'{col}: {v.mean():.4f} (valid {v.count()}/{len(df)})')
 
 
-if __name__ == '__main__':
-    os.chdir(Path(__file__).resolve().parent)
-    Path('energy_data').mkdir(exist_ok=True)
-    model = SentenceTransformer('all-MiniLM-L6-v2')
+def analyze(G, model, reference, seen=None):
+    return em.analyze_keywords(G, model, reference, seen_keywords=seen,
+                               min_affinity=MIN_AFFINITY, gamma=GAMMA)
 
-    con.save_consensus(*REFERENCE)
-    P, T, keywords = con.load_consensus(*REFERENCE)
+
+def hamiltonian_data(G, result,
+                     coupling_reference=None,
+                     projection_weighted=True):
+
+    B = result["affinity"]
+
+    if projection_weighted:
+        B = em.projection_weighted_affinity(
+            B, result["novelty"]
+        )
+
+    onsite, EB, EN = em.onsite_energy(
+        B,
+        result["border"],
+        result["novelty"]
+    )
+
+    J = em.effective_coupling(
+        G, result["keywords"], B
+    )
+
+    H, scale = em.create_hamiltonian(
+        onsite, J,
+        coupling_reference=coupling_reference
+    )
+
+    eigenvalues, eigenvectors = np.linalg.eigh(H)
+
+    return dict(
+        H=H,
+        J=J,
+        onsite=onsite,
+        border=EB,
+        novelty=EN,
+        eigenvalues=eigenvalues,
+        eigenvectors=eigenvectors,
+        mass=np.nansum(B, axis=0)
+    ), scale
+
+
+def calculate(papers_by_period, model):
+    print(f"\nSubject: {SUBJECT}")
+    print(f"Reference: {REFERENCE}")
+    print(f"Event year: {EVENT_YEAR}")
+
+    for period, papers in papers_by_period.items():
+        print(period, len(papers))
+
+    con.save_consensus(*REFERENCE, SUBJECT, force=RECALCULATE_CONSENSUS)
+    P, T, keywords = con.load_consensus(*REFERENCE, SUBJECT)
     G_con = na.create_consensus_network(P, T, keywords, threshold=THRESHOLD)
     _, communities = na.sort_communities(G_con)
-    papers0 = load_papers(*REFERENCE)
-    G0 = na.create_network(papers0, min_node_count=3)
-    reference = em.create_reference_states(G0, P, T, keywords, communities, model,
-                                           core_weighted=CORE_WEIGHTED)
-    with open('energy_data/reference.pkl', 'wb') as f:
-        pickle.dump(reference, f)
-    print('Reference communities:')
-
-    for a, label in enumerate(reference['labels']):
-        print(a, label)
-
-    print('Excluded communities:', reference['excluded'])
-    print('S =\n', np.round(reference['S'], 3))
-    print('Reference space rank:', reference['Q'].shape[1])
-
+    papers0 = papers_by_period[REFERENCE]
+    G0 = na.create_network(papers0, min_node_count=MIN_NODE_COUNT)
+    reference = em.create_reference_states(G0, P, T, keywords, communities,
+                                           model, core_weighted=CORE_WEIGHTED)
+    result0 = analyze(G0, model, reference)
+    novelty_reference = np.nanmean(result0['novelty'])
+    initial, scale = hamiltonian_data(G0, result0)
     seen = observed_keywords(papers0)
-    records = []
-    novelty_reference = None
-
-    result0 = em.analyze_keywords(
-        G0, model, reference,
-        seen_keywords=None,
-        min_affinity=MIN_AFFINITY,
-        gamma=GAMMA
-    )
-    onsite0, EB0, EN0 = em.onsite_energy(
-        result0["affinity"],
-        result0["border"],
-        result0["novelty"]
-    )
-
-    J0 = em.effective_coupling(
-        G0,
-        result0["keywords"],
-        result0["affinity"]
-    )
-
-    H0, coupling_reference = em.create_hamiltonian(
-        onsite0, J0
-    )
-
-    eigenvalues0, eigenvectors0 = np.linalg.eigh(H0)
-
-    hamiltonians = {}
-    novelty_reference = np.nanmean(result0["novelty"])
-
-    papers_by_period = {}
-
-    for period in [REFERENCE] + PERIODS:
-        papers_by_period[period] = [
-            {"keywords": p["keywords"]}
-            for p in load_papers(*period)
-        ]
+    records, hamiltonians = [], {}
 
     for period in PERIODS:
 
-        if period == REFERENCE:
-            papers = papers0
-            G = G0
-            history = None
-
-        else:
-            papers = papers_by_period[period]
-            G = na.create_network(
-                papers, min_node_count=3
-            )
-            history = seen
-
-        result = em.analyze_keywords(
-            G, model, reference,
-            seen_keywords=history,
-            min_affinity=MIN_AFFINITY,
-            gamma=GAMMA
+        papers = papers_by_period[period]
+        G = na.create_network(papers, min_node_count=MIN_NODE_COUNT)
+        print(
+            period,
+            "papers:", len(papers),
+            "nodes:", G.number_of_nodes(),
+            "edges:", G.number_of_edges(),
+            "density:", round(nx.density(G), 4)
         )
-        onsite, EB, EN = em.onsite_energy(
-            result["affinity"],
-            result["border"],
-            result["novelty"]
-        )
+        result = analyze(G, model, reference, seen)
+        data, _ = hamiltonian_data(G, result, scale)
+        data['delta_H'] = data['H'] - initial['H']
+        hamiltonians[period] = data
 
-        J = em.effective_coupling(
-            G,
-            result["keywords"],
-            result["affinity"]
-        )
-
-        H, _ = em.create_hamiltonian(
-            onsite, J,
-            coupling_reference=coupling_reference
-        )
-
-        eigenvalues, eigenvectors = np.linalg.eigh(H)
-
-        delta_H = H - H0
-
-        hamiltonians[period] = {
-            "H": H,
-            "J": J,
-            "onsite": onsite,
-            "border": EB,
-            "novelty": EN,
-            "delta_H": delta_H,
-            "eigenvalues": eigenvalues,
-            "eigenvectors": eigenvectors
-        }
-        # 절대 novelty energy 보존
-        novelty_absolute = np.nanmean(result["novelty"])
-
-        # 상대 novelty energy
-        result["novelty"] -= novelty_reference
-
-        # Keyword별 결과 저장
+        novelty_absolute = np.nanmean(result['novelty'])
+        result['novelty'] = result['novelty'] - novelty_reference
         save_results(period, result, reference)
-
-        records.append({
-            "year": (period[0] + period[1]) / 2,
-            "start_year": period[0],
-            "end_year": period[1],
-            "keyword_count": len(result["keywords"]),
-
-            "border": np.nanmean(result["border"]),
-            "novelty": np.nanmean(result["novelty"]),
-            "novelty_absolute": novelty_absolute,
-
-            "insertion": (
-                np.nanmean(result["insertion"])
-                if period != REFERENCE else np.nan
-            )
-        })
-
-        # 에너지 계산 이후에 과거 keyword 집합 갱신
+        records.append(dict(year=np.mean(period), start_year=period[0],
+                            end_year=period[1], keyword_count=len(result['keywords']),
+                            novelty_absolute=novelty_absolute,
+                            **{col: np.nanmean(result[col]) for col in ENERGIES}))
         seen.update(observed_keywords(papers))
 
     summary = pd.DataFrame(records)
-    with open("energy_data/hamiltonians.pkl", "wb") as f:
+    bundle = dict(H0=initial['H'], J0=initial['J'], initial=initial,
+                  labels=reference['labels'], coupling_reference=scale,
+                  hamiltonians=hamiltonians, novelty_reference=novelty_reference,
+                  config=CONFIG)
+    save_pickle(f'{SUBJECT}_reference.pkl', reference)
+    save_pickle(f'{SUBJECT}_hamiltonians.pkl', bundle)
+    save_summary(summary)
+    return summary, bundle, reference
 
-        pickle.dump({
-            "H0": H0,
-            "J0": J0,
-            "labels": reference["labels"],
-            "coupling_reference": coupling_reference,
-            "hamiltonians": hamiltonians
-        }, f)
+def draw_initial_consensus():
+    P, T, keywords = con.load_consensus(*REFERENCE, SUBJECT)
+    G_con = na.create_consensus_network(
+        P, T, keywords,
+        threshold=THRESHOLD
+    )
+    _, communities = na.sort_communities(G_con)
 
-    years = [
-        (p[0] + p[1]) / 2
-        for p in hamiltonians
-    ]
-
-    onsites = np.array([
-        d["onsite"]
-        for d in hamiltonians.values()
-    ])
-
-    plt.figure(figsize=(10, 5))
-
-    for i in range(len(onsite0)):
-        plt.plot(
-            years,
-            onsites[:, i] - onsite0[i],
-            marker="o",
-            label=f"Community {i}"
-        )
-
-    plt.axvline(2004, color="red", linestyle="--")
-    plt.axhline(0, color="gray", linestyle="--")
-    plt.ylabel("Relative on-site energy")
-    plt.legend()
-    plt.show()
-
-    plt.figure(figsize=(12, 6))
-
-    for i in range(len(J0)):
-        for j in range(i + 1, len(J0)):
-            values = [
-                (d["J"][i, j] - J0[i, j])
-                / coupling_reference
-                for d in hamiltonians.values()
-            ]
-
-            plt.plot(
-                years, values,
-                marker=".",
-                label=f"{i}-{j}"
-            )
-
-    plt.axvline(2004, color="red", linestyle="--")
-    plt.axhline(0, color="gray", linestyle="--")
-    plt.ylabel("Relative coupling")
-    plt.legend(ncol=3)
-    plt.show()
-
-    D0 = np.diag(np.diag(H0))
-    O0 = H0 - D0
-
-    P_site_relative = []
-    P_hop_relative = []
-
-    for d in hamiltonians.values():
-        delta = d["delta_H"]
-
-        D = np.diag(np.diag(delta))
-        O = delta - D
-
-        P_site_relative.append(
-            np.linalg.norm(D) / np.linalg.norm(D0)
-        )
-
-        P_hop_relative.append(
-            np.linalg.norm(O) / np.linalg.norm(O0)
-        )
-
-    plt.plot(years, P_site_relative, "o-", label="On-site")
-    plt.plot(years, P_hop_relative, "o-", label="Hopping")
-
-    plt.axvline(2004, color="red", linestyle="--")
-    plt.ylabel("Relative perturbation strength")
-    plt.legend()
-    plt.show()
-
-    vis.draw_relative_perturbation(H0, hamiltonians)
-    # summary.to_csv(
-    #     "energy_data/energy_summary.csv",
-    #     index=False
-    # )
-
-    print(summary)
-
-
-    vis.draw_energy_trend(summary)
-    #
-
-    # shuffle을 통한 통계적 신뢰성 확보 --------------------------------------------
-    # seen = observed_keywords(
-    #     papers_by_period[REFERENCE]
-    # )
-    #
-    # fluctuation_records = []
-    #
-    # for period in PERIODS:
-    #     print(f"Analyzing {period}...", flush=True)
-    #     papers = papers_by_period[period]
-    #
-    #     fluctuation = em.energy_fluctuation(
-    #         papers, model, reference,
-    #         seen_keywords=seen,
-    #         novelty_reference=novelty_reference,
-    #         iterations=20,
-    #         min_node_count=2,
-    #         min_affinity=MIN_AFFINITY,
-    #         gamma=GAMMA
-    #     )
-    #
-    #     record = {}
-    #
-    #     for col in ["border", "novelty", "insertion"]:
-    #         record[f"{col}_mean"] = np.nanmean(
-    #             fluctuation[col]
-    #         )
-    #
-    #         record[f"{col}_std"] = np.nanstd(
-    #             fluctuation[col], ddof=1
-    #         )
-    #
-    #     fluctuation_records.append(record)
-    #
-    #     seen.update(observed_keywords(papers))
-    #
-    # summary = pd.concat(
-    #     [
-    #         summary.reset_index(drop=True),
-    #         pd.DataFrame(fluctuation_records)
-    #     ],
-    #     axis=1
-    # )
-    summary = pd.read_csv("energy_data/energy_summary.csv")
-    vis.draw_energy_fluctuation(summary)
-    for col in ["border", "novelty", "insertion"]:
-        r = np.corrcoef(
-            summary[col],
-            summary[f"{col}_mean"]
-        )[0, 1]
-
-        print(f"{col}: {r:.4f}")
-    # summary.to_csv(
-    #     "energy_data/energy_summary.csv",
-    #     index=False
-    # )
-    null = em.insertion_null_model(
-        papers_by_period,
-        iterations=100,
-        min_node_count=3,
-        gamma=GAMMA
+    vis.draw_consensus_network(
+        G_con,
+        communities,
+        title=f"{SUBJECT} consensus network ({REFERENCE[0]}-{REFERENCE[1]})"
     )
 
-    # 첫 번째 column은 reference period
-    null = null[:, 1:]
+def add_fluctuation(summary, papers_by_period, model, reference, baseline):
+    seen = observed_keywords(papers_by_period[REFERENCE])
+    records = []
+    for period in PERIODS:
+        print(f'Fluctuation: {period}', flush=True)
+        papers = papers_by_period[period]
+        values = em.energy_fluctuation(
+            papers, model, reference, seen_keywords=seen,
+            novelty_reference=baseline, iterations=20, min_node_count=2,
+            min_affinity=MIN_AFFINITY, gamma=GAMMA)
+        records.append({f'{col}_{stat}': fn(values[col])
+                        for col in ENERGIES
+                        for stat, fn in [('mean', np.nanmean),
+                                         ('std', lambda x: np.nanstd(x, ddof=1))]})
+        seen.update(observed_keywords(papers))
+    for col, values in pd.DataFrame(records).items():
+        summary[col] = values.to_numpy()
+    save_summary(summary)
 
-    summary["insertion_null"] = np.nanmean(null, axis=0)
-    summary["insertion_null_std"] = np.nanstd(null, axis=0, ddof=1)
-    summary["insertion_excess"] = (summary["insertion"] - summary["insertion_null"])
-    std = summary["insertion_null_std"].to_numpy()
-    summary["insertion_z"] = np.divide(
-        summary["insertion_excess"].to_numpy(),
-        std,
-        out=np.full(len(summary), np.nan),
-        where=std > 1e-12
-    )
 
-    summary["insertion_null_lower"] = np.nanpercentile(null, 2.5, axis=0)
-    summary["insertion_null_upper"] = np.nanpercentile(null, 97.5, axis=0)
+def add_null_columns(summary, col, samples):
+    samples = np.asarray(samples)  # periods x repetitions
+    summary[f'{col}_null'] = np.nanmean(samples, axis=1)
+    summary[f'{col}_null_std'] = np.nanstd(samples, axis=1, ddof=1)
+    summary[f'{col}_null_lower'] = np.nanpercentile(samples, 2.5, axis=1)
+    summary[f'{col}_null_upper'] = np.nanpercentile(samples, 97.5, axis=1)
+    summary[f'{col}_excess'] = summary[col] - summary[f'{col}_null']
+    std = summary[f'{col}_null_std']
+    summary[f'{col}_z'] = summary[f'{col}_excess'] / std.where(std > 1e-12)
 
+
+def add_null_models(summary, papers_by_period, model, reference, baseline):
+    insertion = em.insertion_null_model(papers_by_period, iterations=100,
+                                        min_node_count=MIN_NODE_COUNT, gamma=GAMMA)
+    add_null_columns(summary, 'insertion', insertion[:, 1:].T)
+    save_summary(summary)
     null = em.energy_null_model(
-        papers_by_period, PERIODS,
-        model, reference,
-        novelty_reference=novelty_reference,
-        iterations=50,
-        min_node_count=3,
-        min_affinity=MIN_AFFINITY
-    )
+        papers_by_period, PERIODS, model, reference, novelty_reference=baseline,
+        iterations=50, min_node_count=MIN_NODE_COUNT, min_affinity=MIN_AFFINITY)
+    for col in ('border', 'novelty'):
+        add_null_columns(summary, col, [null[len(papers_by_period[p])][col]
+                                        for p in PERIODS])
+    save_summary(summary)
 
-    for col in ["border", "novelty"]:
-        samples = [
-            null[len(papers_by_period[p])][col]
-            for p in PERIODS
-        ]
-        summary[f"{col}_null"] = [np.nanmean(s) for s in samples]
-        summary[f"{col}_null_std"] = [np.nanstd(s, ddof=1) for s in samples]
-        summary[f"{col}_null_lower"] = [np.nanpercentile(s, 2.5) for s in samples]
-        summary[f"{col}_null_upper"] = [np.nanpercentile(s, 97.5) for s in samples]
-        summary[f"{col}_excess"] = (summary[col] - summary[f"{col}_null"])
-        summary[f"{col}_z"] = (summary[f"{col}_excess"]
-                / summary[f"{col}_null_std"].replace(0, np.nan))
 
-    summary.to_csv(
-        "energy_data/energy_summary.csv",
-        index=False
-    )
+def draw_hamiltonian(bundle):
+    H0, J0 = bundle['H0'], bundle['J0']
+    data = bundle['hamiltonians']
+    years = [np.mean(p) for p in data]
+    onsite = np.array([d['onsite'] for d in data.values()]) - np.diag(H0)
+    coupling = (np.array([d['J'] for d in data.values()]) - J0) / bundle['coupling_reference']
 
-    for col in ["border", "novelty", "insertion"]:
-        vis.draw_energy_null(summary, col)
-    # 미분값 보기------------------------------------------------
-    # for col in ["border", "novelty", "insertion"]:
-    #     rate = np.gradient(
-    #         summary[col].to_numpy(),
-    #         summary["year"].to_numpy()
-    #     )
-    #
-    #     plt.plot(summary["year"], rate,
-    #              marker="o", label=col)
-    #
-    # plt.axvline(2004, color="red", linestyle="--")
-    # plt.axhline(0, color="gray", linestyle="--")
-    # plt.legend()
-    # plt.show()
+    i, j = np.triu_indices(len(J0), 1)
+
+    for values, labels, ylabel, ncol in [
+        (onsite, [f'Community {i}' for i in range(len(H0))], 'Relative on-site energy', 1),
+        (coupling[:, i, j],
+         [f'{a}-{b}' for a, b in zip(i, j)], 'Relative coupling', 3),
+    ]:
+        plt.figure(figsize=(12, 5))
+        for label, y in zip(labels, values.T):
+            plt.plot(years, y, 'o-', label=label)
+        plt.axvline(EVENT_YEAR, color='red', linestyle='--')
+        plt.axhline(0, color='gray', linestyle='--')
+        plt.ylabel(ylabel)
+        plt.xlabel('Year')
+        plt.legend(ncol=ncol)
+        plt.tight_layout()
+        plt.show()
+    # vis.draw_relative_perturbation(H0, data)
+    # vis.draw_coupling_decomposition(J0, data)
+    # vis.draw_coupling_structure(J0, data)
+    vis.draw_eigenspectrum(H0, data)
+    vis.draw_reduced_eigenspectrum(H0, data)
+    # vis.draw_eigenstate_overlap(data, n=3)
+    # vis.draw_eigenstate_overlap(data, n=4)
+    vis.draw_eigenstate_mixing(data)
+
+
+def main():
+    os.chdir(Path(__file__).resolve().parent)
+    OUTPUT.mkdir(exist_ok=True)
+    cached = all((OUTPUT / name).exists() for name in
+                 (f'{SUBJECT}_reference.pkl', f'{SUBJECT}_hamiltonians.pkl', f'{SUBJECT}_energy_summary.csv'))
+    rebuild = RECALCULATE or not cached
+    if not rebuild:
+        bundle = load_pickle(f'{SUBJECT}_hamiltonians.pkl')
+        if bundle.get('config') != CONFIG:
+            legacy = 'config' not in bundle
+            if not (legacy and ALLOW_LEGACY_CACHE and not RUN_FLUCTUATION and not RUN_NULL):
+                raise ValueError('Saved configuration missing or changed. Set RECALCULATE=True for one run.')
+            print('Warning: legacy cache settings are unverified; plotting only.')
+        reference = load_pickle(f'{SUBJECT}_reference.pkl')
+        summary = pd.read_csv(OUTPUT / f'{SUBJECT}_energy_summary.csv')
+        if (list(zip(summary.start_year, summary.end_year)) != PERIODS
+                or list(bundle['hamiltonians']) != PERIODS
+                or list(bundle['labels']) != list(reference['labels'])):
+            raise ValueError('Saved summary periods do not match PERIODS.')
+
+    if rebuild or RUN_FLUCTUATION or RUN_NULL:
+        from sentence_transformers import SentenceTransformer
+        model = SentenceTransformer(MODEL_NAME)
+        papers = {p: load_papers(*p) for p in [REFERENCE] + PERIODS}
+        if rebuild:
+            summary, bundle, reference = calculate(papers, model)
+        baseline = bundle['novelty_reference']
+        if RUN_FLUCTUATION:
+            add_fluctuation(summary, papers, model, reference, baseline)
+        if RUN_NULL:
+            add_null_models(summary, papers, model, reference, baseline)
+
+    for i, label in enumerate(reference['labels']):
+        print(i, label)
+    print('Excluded communities:', reference['excluded'])
+    print('S =\n', np.round(reference['S'], 3))
+    print('Reference space rank:', reference['Q'].shape[1])
+    print(summary)
+    if SHOW_PLOTS:
+        if SHOW_CONSENSUS: draw_initial_consensus()
+        draw_hamiltonian(bundle)
+        vis.draw_energy_trend(summary)
+        if all(f'{c}_{s}' in summary for c in ENERGIES for s in ('mean', 'std')):
+            vis.draw_energy_fluctuation(summary)
+            for col in ENERGIES:
+                print(f'{col}: {summary[col].corr(summary[f"{col}_mean"]):.4f}')
+        for col in ENERGIES:
+            if all(f'{col}_{s}' in summary for s in ('null', 'null_lower', 'null_upper', 'excess')):
+                vis.draw_energy_null(summary, col)
+
+
+
+if __name__ == '__main__':
+    main()

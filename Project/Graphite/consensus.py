@@ -89,16 +89,18 @@ def consensus_clustering(papers, iterations=100,
 
     return P, T, keywords
 
-def save_consensus(start_year, end_year):
+def save_consensus(start_year, end_year, subject, force=False):
+
     os.chdir(os.path.abspath(os.path.dirname(__file__)))
     os.makedirs("consensus_data", exist_ok=True)
-    PATH = f"consensus_data/consensus_{start_year}_{end_year}.pkl"
-    if Path(PATH).is_file(): return
+
+    PATH = f"consensus_data/{subject}_consensus_{start_year}_{end_year}.pkl"
+    if Path(PATH).is_file() and not force: return
 
     papers = []
 
     for year in range(start_year, end_year + 1):
-        df = pd.read_json(f"data/graphite_{year}.json")
+        df = pd.read_json(f"data/{subject}_{year}.json")
         papers.extend(df.to_dict(orient="records"))
 
     P, T, keywords = consensus_clustering(
@@ -114,8 +116,8 @@ def save_consensus(start_year, end_year):
             "keywords": keywords
         }, f)
 
-def load_consensus(start_year, end_year):
-    path = f"consensus_data/consensus_{start_year}_{end_year}.pkl"
+def load_consensus(start_year, end_year, subject):
+    path = f"consensus_data/{subject}_consensus_{start_year}_{end_year}.pkl"
 
     with open(path, "rb") as f:
         data = pickle.load(f)
@@ -123,11 +125,11 @@ def load_consensus(start_year, end_year):
     return data["P"], data["T"], data["keywords"]
 
 # save와 load를 한꺼번에
-def get_consensus_communities(start_year, end_year,
+def get_consensus_communities(start_year, end_year, subject,
                               threshold=0.2):
 
-    save_consensus(start_year, end_year)
-    P, T, keywords = load_consensus(start_year, end_year)
+    save_consensus(start_year, end_year, subject)
+    P, T, keywords = load_consensus(start_year, end_year, subject)
 
     G = na.create_consensus_network(
         P, T, keywords, threshold=threshold
@@ -137,13 +139,13 @@ def get_consensus_communities(start_year, end_year,
 
     return communities
 
-def split_consensus(start_year, end_year,
+def split_consensus(start_year, end_year, subject,
                     seed=42, threshold=0.2):
 
     papers = []
 
     for year in range(start_year, end_year + 1):
-        df = pd.read_json(f"data/graphite_{year}.json")
+        df = pd.read_json(f"data/{subject}_{year}.json")
         papers.extend(df.to_dict(orient="records"))
 
     rng = random.Random(seed)

@@ -2,6 +2,8 @@ import requests
 import pandas as pd
 import os
 
+SUBJECT = "laser cooling"
+
 if __name__ == "__main__":
     os.chdir(os.path.abspath(os.path.dirname(__file__)))
 
@@ -10,14 +12,14 @@ if __name__ == "__main__":
     sample_size = 1000
     per_page = 100
 
-    for year in range(2007, 2015):
+    for year in range(2006, 2008):
 
         papers = []
 
         for page in range(1, sample_size // per_page + 1):
 
             params = {
-                "search": "perovskite",
+                "search": SUBJECT,
                 "filter": f"publication_year:{year}",
                 "sample": sample_size,
                 "seed": 42,
@@ -26,7 +28,7 @@ if __name__ == "__main__":
                 "select": (
                     "id,title,publication_year,topics,"
                     "keywords,abstract_inverted_index"
-                )
+                ),
             }
 
             response = requests.get(url, params=params)
@@ -42,6 +44,6 @@ if __name__ == "__main__":
         df = pd.DataFrame(papers)
         df = df.drop_duplicates(subset="id") if not df.empty else df
 
-        df.to_json(f"data/perovskite_{year}.json")
+        df.to_json(f"data/{SUBJECT}_{year}.json")
 
         print(f"{year}: {len(df)} papers collected")

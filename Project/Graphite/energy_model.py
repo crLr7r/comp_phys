@@ -366,6 +366,15 @@ def solve_hamiltonian(H):
     eigenvalues, eigenvectors = np.linalg.eigh(H)
 
     return eigenvalues, eigenvectors
+
+def projection_weighted_affinity(B, novelty):
+
+    q = np.clip(1 - novelty, 0, 1)
+
+    B = np.nan_to_num(B, nan=0.0)
+    q = np.nan_to_num(q, nan=0.0)
+
+    return B * q[:, None]
 # 신뢰성 검증 -------------------------------------------------------------------
 def energy_fluctuation(papers, model, reference,
                        seen_keywords,
