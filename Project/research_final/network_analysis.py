@@ -9,6 +9,7 @@ import preprocess as pre
 
 os.chdir(os.path.abspath(os.path.dirname(__file__)))
 
+# Ai에게 요구: 같은 논문에 등장한 keyword 쌍을 edge로 연결하고 출현 빈도의 기하평균으로 edge weight를 정규화하는 함수를 작성해달라고 함
 def create_network(papers, min_count=1, min_node_count=3):
     # Counter 함수를 사용하여 node와 edge를 생성한다(dictionary 형태)
     node_count = Counter()
@@ -170,6 +171,7 @@ def semantic_similarity_matrix(
 
     index = {k: i for i, k in enumerate(keywords)}
 
+    # Ai에게 요구: community에 속한 keyword embedding의 평균을 구해 단위 벡터로 만드는 내부 함수를 작성해달라고 함
     def community_vector(community):
 
         ids = [index[k] for k in sorted(community)]
@@ -191,6 +193,7 @@ def semantic_similarity_matrix(
     return (V1 @ V2.T) #** 2
 
 
+# Ai에게 요구: 두 graph의 공통 좌표계에서 주변 keyword와의 연결을 반영한 community 벡터를 만들고 유사도를 계산하는 함수를 작성해달라고 함
 def contextual_similarity_matrix(
         G1, G2, communities1, communities2, model=None):
 
@@ -198,6 +201,7 @@ def contextual_similarity_matrix(
     keywords = sorted(set(G1.nodes) | set(G2.nodes))
     index = {k: i for i, k in enumerate(keywords)}
 
+    # Ai에게 요구: 공통 keyword 순서에 맞춰 adjacency matrix를 구성하고 각 행을 정규화하는 내부 함수를 작성해달라고 함
     def adjacency(G):
         G = G.copy()
         G.add_nodes_from(keywords)
@@ -236,6 +240,7 @@ def contextual_similarity_matrix(
     else:
         Y1, Y2 = A1, A2
 
+    # Ai에게 요구: contextual vector를 community별로 평균하고 정규화하는 내부 함수를 작성해달라고 함
     def community_vectors(Y, communities):
 
         vectors = []
@@ -258,6 +263,7 @@ def contextual_similarity_matrix(
 
     return V1 @ V2.T
 
+# Ai에게 요구: 양방향 community matching에서 최대 유사도와 첫 번째 및 두 번째 후보의 차이를 평균하는 함수를 작성해달라고 함
 def matching_statistics(matrix):
 
     def evaluate(M):

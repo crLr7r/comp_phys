@@ -12,6 +12,7 @@ if __name__ == "__main__":
     sample_size = 1000
     per_page = 100
 
+    # Ai에게 요구: OpenAlex API에서 연구 주제별로 연도당 최대 1000편의 논문을 수집하고 JSON으로 저장하는 반복문을 작성해달라고 함
     for year in range(2006, 2008):
 
         papers = []

@@ -32,6 +32,7 @@ synonyms = {
 }
 
 SUBJECT = "graphite"
+
 def normalize_keyword(keywords):
     keywords = {k.lower().strip() for k in keywords} # set를 사용해서 중복 제거
     keywords = {synonyms.get(k,k) for k in keywords}
@@ -39,6 +40,7 @@ def normalize_keyword(keywords):
 
     return keywords
 
+# Ai에게 요구: RapidFuzz 문자열 유사도가 threshold 이상인 keyword 쌍을 찾아 유사도 순으로 정렬하는 함수를 작성해달라고 함
 def find_synonyms(keywords, threshold=85):
 
     candidates = []
@@ -55,6 +57,7 @@ def find_synonyms(keywords, threshold=85):
 if __name__ == "__main__":
     total_count = Counter()
 
+    # Ai에게 요구: 저장된 연도별 network의 keyword 빈도를 합산하는 반복문을 작성해달라고 함
     for year in range(1990, 2009):
         with open(f"networks/graphite_{year}.pkl", "rb") as f:
             data = pickle.load(f)

@@ -83,6 +83,7 @@ CONFIG = (SUBJECT, REFERENCE, tuple(PERIODS), THRESHOLD, MIN_NODE_COUNT,
           MIN_AFFINITY, LEGACY_CONFIG_SLOT, CORE_WEIGHTED, MODEL_NAME)
 
 
+# Ai에게 요구: 선택한 연구 주제의 지정 연도 범위에서 논문별 keyword 데이터를 불러오는 함수를 작성해달라고 함
 def load_papers(start, end):
     papers = []
     for year in range(start, end + 1):
@@ -90,21 +91,19 @@ def load_papers(start, end):
         papers.extend({'keywords': k} for k in df['keywords'])
     return papers
 
-
 def save_pickle(name, data):
     with (OUTPUT / name).open('wb') as f:
         pickle.dump(data, f)
-
 
 def load_pickle(name):
     with (OUTPUT / name).open('rb') as f:
         return pickle.load(f)
 
-
 def save_summary(summary):
     summary.to_csv(OUTPUT / f'{SUBJECT}_energy_summary.csv', index=False)
 
 
+# Ai에게 요구: keyword별 energy, affinity 및 cosine similarity를 CSV로 저장하고 평균과 유효 개수를 출력하는 함수를 작성해달라고 함
 def save_results(period, result, reference):
     df = pd.DataFrame({
         'keyword': result['keywords'],
@@ -118,6 +117,7 @@ def save_results(period, result, reference):
     df.to_csv(OUTPUT / f'{SUBJECT}_keywords_{period[0]}_{period[1]}.csv',
               index=False, encoding='utf-8-sig')
     print(f'\n{period}: {len(df)} keywords')
+
     for col in ENERGIES:
         v = df[f'{col}_energy']
         print(f'{col}: {v.mean():.4f} (valid {v.count()}/{len(df)})')
@@ -125,7 +125,6 @@ def save_results(period, result, reference):
 
 def analyze(G, model, reference):
     return em.analyze_keywords(G, model, reference, min_affinity=MIN_AFFINITY)
-
 
 def hamiltonian_data(G, result,
                      coupling_reference=None,
@@ -167,6 +166,7 @@ def hamiltonian_data(G, result,
     ), scale
 
 
+# Ai에게 요구: 초기 consensus community와 reference Hamiltonian을 구축한 뒤 각 2년 기간의 energy와 Hamiltonian 변화를 계산하고 저장하는 함수를 작성해달라고 함
 def calculate(papers_by_period, model):
     print(f"\nSubject: {SUBJECT}")
     print(f"Reference: {REFERENCE}")
@@ -188,6 +188,7 @@ def calculate(papers_by_period, model):
     initial, scale = hamiltonian_data(G0, result0)
     records, hamiltonians = [], {}
 
+    # Ai에게 요구: 각 2년 분석 기간에 대해 필요한 계산을 반복하는 부분을 작성해달라고 함
     for period in PERIODS:
 
         papers = papers_by_period[period]
@@ -222,6 +223,7 @@ def calculate(papers_by_period, model):
     save_summary(summary)
     return summary, bundle, reference
 
+# Ai에게 요구: 저장된 reference consensus matrix로 network를 복원해 community별로 시각화하는 함수를 작성해달라고 함
 def draw_initial_consensus():
     P, T, keywords = con.load_consensus(*REFERENCE, SUBJECT)
     G_con = na.create_consensus_network(
@@ -236,8 +238,10 @@ def draw_initial_consensus():
         title=f"{SUBJECT} consensus network ({REFERENCE[0]}-{REFERENCE[1]})"
     )
 
+# Ai에게 요구: 각 분석 기간의 split-sample energy 평균 및 표준편차를 summary에 추가하는 함수를 작성해달라고 함
 def add_fluctuation(summary, papers_by_period, model, reference, baseline):
     records = []
+
     for period in PERIODS:
         print(f'Fluctuation: {period}', flush=True)
         papers = papers_by_period[period]
@@ -254,6 +258,7 @@ def add_fluctuation(summary, papers_by_period, model, reference, baseline):
     save_summary(summary)
 
 
+# Ai에게 요구: null sample에서 평균, 표준편차, 중앙 95% 범위, excess energy 및 Z-score를 계산해 summary에 추가하는 함수를 작성해달라고 함
 def add_null_columns(summary, col, samples):
     samples = np.asarray(samples)  # periods x repetitions
     summary[f'{col}_null'] = np.nanmean(samples, axis=1)
@@ -265,6 +270,7 @@ def add_null_columns(summary, col, samples):
     summary[f'{col}_z'] = summary[f'{col}_excess'] / std.where(std > 1e-12)
 
 
+# Ai에게 요구: 기간별 논문 수에 대응하는 energy null model을 계산하고 그 결과를 summary에 저장하는 함수를 작성해달라고 함
 def add_null_models(summary, papers_by_period, model, reference, baseline):
     null = em.energy_null_model(
         papers_by_period, PERIODS, model, reference, novelty_reference=baseline,
@@ -275,6 +281,7 @@ def add_null_models(summary, papers_by_period, model, reference, baseline):
     save_summary(summary)
 
 
+# Ai에게 요구: reference 대비 community별 on-site energy와 pair별 coupling 변화 및 eigenspectrum과 mixing entropy를 시각화하는 함수를 작성해달라고 함
 def draw_hamiltonian(bundle):
     H0, J0 = bundle['H0'], bundle['J0']
     data = bundle['hamiltonians']
@@ -309,6 +316,7 @@ def draw_hamiltonian(bundle):
     vis.draw_eigenstate_mixing(data)
 
 
+# Ai에게 요구: 설정에 따라 저장된 결과를 재사용하거나 분석을 새로 수행하고 필요한 검증 및 그래프를 실행하는 함수를 작성해달라고 함
 def main():
     os.chdir(Path(__file__).resolve().parent)
     OUTPUT.mkdir(exist_ok=True)
@@ -342,6 +350,7 @@ def main():
         if RUN_NULL:
             add_null_models(summary, papers, model, reference, baseline)
 
+    # Ai에게 요구: reference community의 index와 대표 keyword를 출력하는 반복문을 작성해달라고 함
     for i, label in enumerate(reference['labels']):
         print(i, label)
     print('Excluded communities:', reference['excluded'])
@@ -354,8 +363,10 @@ def main():
         vis.draw_energy_trend(summary)
         if all(f'{c}_{s}' in summary for c in ENERGIES for s in ('mean', 'std')):
             vis.draw_energy_fluctuation(summary)
+            # Ai에게 요구: 각 energy 항목의 검증 결과를 확인하거나 그래프를 출력하는 반복문을 작성해달라고 함
             for col in ENERGIES:
                 print(f'{col}: {summary[col].corr(summary[f"{col}_mean"]):.4f}')
+        # Ai에게 요구: 각 energy 항목의 검증 결과를 확인하거나 그래프를 출력하는 반복문을 작성해달라고 함
         for col in ENERGIES:
             if all(f'{col}_{s}' in summary for s in ('null', 'null_lower', 'null_upper', 'excess')):
                 vis.draw_energy_null(summary, col)

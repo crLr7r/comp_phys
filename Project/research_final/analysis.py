@@ -29,16 +29,19 @@ STATE = ['border', 'novelty', 'onsite_relative', 'coupling_structure', 'mixing_e
 EVOLUTION = ['border_rate', 'novelty_rate', 'onsite_velocity', 'coupling_velocity', 'mixing_entropy']
 
 
+# Ai에게 요구: 저장된 pkl 파일을 불러오는 함수를 작성해달라고 함
 def load_pickle(path):
     with path.open('rb') as f:
         return pickle.load(f)
 
 
+# Ai에게 요구: 지정한 연구 주제와 분석 기간의 논문별 keyword를 불러오는 함수를 작성해달라고 함
 def papers_for(period, subject):
     return [{'keywords': k} for y in range(period[0], period[1]+1)
             for k in pd.read_json(DATA / f'{subject}_{y}.json')['keywords']]
 
 
+# Ai에게 요구: energy와 Hamiltonian으로부터 state 및 evolution의 각 5개 feature를 추출하는 함수를 작성해달라고 함
 def feature_arrays(energies, hs, periods, bundle):
     """Both feature sets; first period omitted, mixing assigned to later window."""
     H0, J0 = bundle['H0'], bundle['J0']
@@ -71,6 +74,7 @@ def feature_arrays(energies, hs, periods, bundle):
     return np.asarray([state, evolution])
 
 
+# Ai에게 요구: 기간별 논문 집합에서 고정 reference를 사용해 network와 Hamiltonian을 재계산하고 두 feature 배열을 반환하는 함수를 작성해달라고 함
 def calculate_sequence(groups, periods, reference, bundle, model, config):
     import energy_model as em
     import network_analysis as na
@@ -90,6 +94,7 @@ def calculate_sequence(groups, periods, reference, bundle, model, config):
     return feature_arrays(energies, hs, periods, bundle)
 
 
+# Ai에게 요구: 코드 및 입력 파일의 해시를 계산해 null cache가 현재 분석과 호환되는지 확인하는 함수를 작성해달라고 함
 def fingerprint(paths):
     h = hashlib.sha256()
     for p in paths:
@@ -104,6 +109,7 @@ def fingerprint(paths):
     return h.hexdigest()
 
 
+# Ai에게 요구: 실제 feature를 계산하고 논문의 시간 배치를 반복 무작위화해 null 통계량, Z-score 및 경험적 p-value를 구하는 함수를 작성해달라고 함
 def run_subject(subject):
     hp = ENERGY / f'{subject}_hamiltonians.pkl'
     rp = ENERGY / f'{subject}_reference.pkl'
@@ -151,6 +157,7 @@ def run_subject(subject):
         if not np.allclose(check, observed, atol=2e-5, rtol=2e-4):
             raise ValueError(f'{subject}: saved observed features disagree with current code/data; rerun main.py with correct settings')
         cuts = np.cumsum(sizes)[:-1]
+        # Ai에게 요구: 논문을 기간별 표본 수에 맞추어 무작위 재배치하고 null feature를 반복 계산하는 부분을 작성해달라고 함
         for i in range(len(samples), N_NULL):
             rng = np.random.default_rng(np.random.SeedSequence([SEED, i]))
             indices = np.split(rng.permutation(len(pool)), cuts)
@@ -193,41 +200,54 @@ def run_subject(subject):
     return frames
 
 
+# Ai에게 요구: 공통 상대 연도의 null Z-score에 PCA를 적용하고 score, coefficient, 설명 분산 및 그래프를 저장하는 함수를 작성해달라고 함
 def plot_pca(df, names, tag):
     common = set.intersection(*(set(g.relative_year) for _,g in df.groupby('subject')))
     df = df[df.relative_year.isin(common)].copy().sort_values(['subject','year'])
     cols = [n+'_z' for n in names]
+
     X = df[cols].to_numpy(float)
+
     if not np.isfinite(X).all():
         raise ValueError(f'{tag}: undefined null Z score; inspect diagnostics (zero variance) before PCA')
     if len(df)<2 or np.var(X,axis=0).sum()<=STD_MIN:
         raise ValueError(f'{tag}: insufficient variation for PCA')
+
     # No second StandardScaler: retain magnitude in null standard deviations.
     pca = PCA()
     Z = pca.fit_transform(X)
+
     for i in range(Z.shape[1]): df[f'PC{i+1}'] = Z[:,i]
     weights = pd.DataFrame(pca.components_.T,index=names,columns=[f'PC{i+1}' for i in range(Z.shape[1])])
     ratios = pca.explained_variance_ratio_
     df.to_csv(OUT / f'{tag}_scores.csv', index=False)
+
     weights.to_csv(OUT / f'{tag}_components.csv')
     pd.Series(ratios,index=weights.columns,name='explained_variance_ratio').to_csv(OUT/f'{tag}_variance.csv')
+
     print(tag, '\n', weights.round(3), '\nVariance:', ratios.round(4))
+
     print('RMS null Z:', np.sqrt(np.mean(X**2,axis=0)).round(3))
     df[cols].corr().to_csv(OUT/f'{tag}_correlation.csv')
+
     fig, ax = plt.subplots(figsize=(10,7))
     for s,g in df.groupby('subject'):
         line, = ax.plot(g.PC1,g.PC2,'o-',label=s)
         e=g[g.event]; ax.scatter(e.PC1,e.PC2,marker='*',s=200,color=line.get_color(),edgecolor='black',zorder=5)
+
     ax.set(xlabel=f'PC1 ({ratios[0]:.1%})',ylabel=f'PC2 ({ratios[1]:.1%})',title=tag+' (null Z scores)'); ax.legend(); ax.grid(alpha=.2)
     fig.tight_layout(); fig.savefig(OUT/f'{tag}_trajectory.png',dpi=200)
     fig, axes = plt.subplots(2,1,figsize=(10,7),sharex=True)
+
     for s,g in df.groupby('subject'):
         for i,ax in enumerate(axes): ax.plot(g.relative_year,g[f'PC{i+1}'],'o-',label=s)
     for i,ax in enumerate(axes): ax.axvline(0,color='red',ls='--'); ax.set_ylabel(f'PC{i+1}'); ax.grid(alpha=.2)
+
     axes[0].legend(); axes[-1].set_xlabel('Years relative to event (window midpoint)')
     fig.tight_layout(); fig.savefig(OUT/f'{tag}_time.png',dpi=200)
     ax=weights.iloc[:,:2].plot.bar(rot=20,figsize=(10,5)); ax.set_ylabel('PC coefficient'); ax.figure.tight_layout(); ax.figure.savefig(OUT/f'{tag}_loadings.png',dpi=200)
     fig,axes=plt.subplots(3,2,figsize=(12,9),sharex=True)
+
     for n,ax in zip(names,axes.flat):
         for s,g in df.groupby('subject'): ax.plot(g.relative_year,g[n+'_z'],'o-',label=s)
         ax.axhline(0,color='gray',ls='--'); ax.axvline(0,color='red',ls='--'); ax.set_title(n)
@@ -239,15 +259,19 @@ def plot_pca(df, names, tag):
 PCS = [f"PC{i}" for i in range(1, 6)]
 MODELS = ["state_pca", "evolution_pca"]
 
+# Ai에게 요구: 전체 PC 공간에서 subject들의 centroid로부터의 RMS 거리를 계산하는 함수를 작성해달라고 함
 def dispersion(x):
     return np.sqrt(np.mean(np.sum((x-x.mean(axis=-2, keepdims=True))**2, axis=-1), axis=-1))
 
 
+# Ai에게 요구: 각 subject에서 임의 시점을 독립 선택하는 모든 조합 및 동일 상대 시점의 dispersion을 계산하고 실제 event와 비교하는 함수를 작성해달라고 함
 def analyze(df):
     groups = [g.sort_values('relative_year') for _, g in df.groupby('subject')]
     times = groups[0].relative_year.to_numpy()
+
     if len(groups) < 2 or any(not np.array_equal(g.relative_year.to_numpy(), times) for g in groups):
         raise ValueError('Subjects must have identical, unique time windows')
+
     if len(np.unique(times)) != len(times):
         raise ValueError('Duplicate time windows')
     X = np.stack([g[PCS].to_numpy(float) for g in groups])
@@ -257,11 +281,14 @@ def analyze(df):
     if any(len(e)!=1 for e in events) or len({e[0] for e in events}) != 1:
         raise ValueError('Exactly one common event window required')
     e = events[0][0]
+
     M, T, _ = X.shape
     observed = float(dispersion(X[:, e, :]))
     # Exact enumeration in batches, with replacement across independent subjects.
     total = T**M
     null = np.empty(total)
+
+    # Ai에게 요구: 독립 pseudo-event의 모든 조합을 batch 단위로 계산하는 반복문을 작성해달라고 함
     for start in range(0, total, 20000):
         stop = min(start+20000,total)
         ids = np.array(np.unravel_index(np.arange(start,stop), (T,)*M)).T
@@ -271,6 +298,7 @@ def analyze(df):
     return times, e, observed, null, aligned, np.mean(null<=observed+tol), np.mean(aligned<=observed+tol)
 
 
+# Ai에게 요구: state 및 evolution의 event-level null 검정 결과를 histogram, 시간별 dispersion 및 CSV로 저장하는 함수를 작성해달라고 함
 def event_tests():
     fig, axes = plt.subplots(len(MODELS),2,figsize=(12,7), squeeze=False)
     rows=[]
@@ -285,22 +313,29 @@ def event_tests():
         np.save(OUT/f'{model}_event_null.npy',null)
         pd.DataFrame({'relative_year':t,'dispersion':aligned}).to_csv(OUT/f'{model}_event_aligned.csv',index=False)
         rows.append(dict(model=model,observed=d,n_combinations=len(null),p_independent_lower=p,p_common_age_lower=p_sync,n_common_windows=len(t),null_mean=null.mean(),null_q025=np.quantile(null,.025),null_q975=np.quantile(null,.975)))
+
     result=pd.DataFrame(rows)
     result.to_csv(OUT/'event_null_summary.csv',index=False)
     print(result.to_string(index=False))
-    fig.tight_layout(); fig.savefig(OUT/'event_null.png',dpi=300); 
+
+    fig.tight_layout(); fig.savefig(OUT/'event_null.png',dpi=300);
 
 
+# Ai에게 요구: 기존 null 진단 CSV에서 최종 feature만 불러오고 subject와 event alignment의 일관성을 확인하는 함수를 작성해달라고 함
 def load_diagnostics(tag, names):
     path = LEGACY_OUT / f'{tag}_null_pca_diagnostics.csv'
     df = pd.read_csv(path)
+
     meta = ['subject', 'start_year', 'end_year', 'year', 'relative_year', 'event', 'n_null']
     cols = meta + [n + suffix for n in names for suffix in ('', '_null', '_std', '_lower', '_upper', '_z', '_p')]
     df = df.loc[df.subject.isin(SUBJECTS), cols].copy()
+
     if set(df.subject) != set(SUBJECTS):
         raise ValueError('Saved diagnostics lack selected subjects')
+
     if df.duplicated(['subject','relative_year']).any():
         raise ValueError('Duplicate diagnostic windows')
+
     for subject, g in df.groupby('subject'):
         if not np.allclose(g.relative_year, g.year-EVENTS[subject]):
             raise ValueError(f'{subject}: saved event alignment differs')
@@ -310,6 +345,7 @@ def load_diagnostics(tag, names):
     return df
 
 
+# Ai에게 요구: state와 evolution의 상대 연도별 dispersion을 비교하는 그래프를 저장하는 함수를 작성해달라고 함
 def draw_convergence():
     fig, axes = plt.subplots(2, 1, figsize=(10,7), sharex=True)
     for ax, tag in zip(axes, MODELS):
@@ -321,6 +357,7 @@ def draw_convergence():
     fig.tight_layout(); fig.savefig(OUT/'convergence.png', dpi=300)
 
 
+# Ai에게 요구: PC1과 PC2의 인접 기간 변화율 및 2차원 trajectory speed를 계산하고 저장하는 함수를 작성해달라고 함
 def draw_pc_rate(df):
     fig, axes = plt.subplots(3,1,figsize=(10,10),sharex=True)
     rows = []
@@ -338,6 +375,7 @@ def draw_pc_rate(df):
     pd.concat(rows,ignore_index=True).to_csv(OUT/'state_pca_rate.csv',index=False)
 
 
+# Ai에게 요구: 기존 null 진단을 재사용하거나 새로 계산하고 state 및 evolution PCA와 event-level 검정을 순차적으로 실행하는 함수를 작성해달라고 함
 def main():
     OUT.mkdir(parents=True,exist_ok=True)
     if USE_SAVED_DIAGNOSTICS and not RECALCULATE_NULL:
@@ -347,6 +385,7 @@ def main():
         results = [run_subject(s) for s in SUBJECTS]
         frames = [pd.concat([f[m] for f in results],ignore_index=True) for m in range(2)]
     scores = []
+    # Ai에게 요구: 두 feature 모델의 진단 결과를 저장하고 각각 PCA를 적용하는 반복문을 작성해달라고 함
     for df,names,tag in zip(frames,[STATE,EVOLUTION],MODELS):
         df.to_csv(OUT/f'{tag}_diagnostics.csv',index=False)
         scores.append(plot_pca(df,names,tag))

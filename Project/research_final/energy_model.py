@@ -7,6 +7,7 @@ import network_analysis as na
 embedding_cache = {}
 
 # vector X 정규화
+# Ai에게 요구: 행렬의 각 행 벡터를 단위 벡터로 정규화하되 영벡터는 그대로 두는 함수를 작성해달라고 함
 def normalize_rows(X):
     X = np.asarray(X, dtype=float)
     norms = np.linalg.norm(X, axis=1, keepdims=True)
@@ -43,6 +44,7 @@ def core_stability(P, T, keywords, communities, min_observations=50):
     return stability
 
 # 기준 community state 및 reference space 생성("unperturbed system")
+# Ai에게 요구: keyword의 소속 안정성을 가중치로 community 대표 벡터를 만들고 SVD로 reference space의 직교기저를 구하는 함수를 작성해달라고 함
 def create_reference_states(G, P, T, keywords, communities, model,
                             min_observations=50, core_weighted=True):
     names, Y, mean = contextual_states(G, model)
@@ -86,6 +88,7 @@ def create_reference_states(G, P, T, keywords, communities, model,
                 core_weighted=core_weighted)
 
 
+# Ai에게 요구: 비직교 reference basis에 대해 pseudoinverse로 전개 계수를 구하고 절댓값 제곱을 정규화해 affinity를 계산하는 함수를 작성해달라고 함
 def keyword_affinity(K, Phi, min_affinity=0.1):
 
     # 기존 reference state와의 overlap
@@ -110,6 +113,7 @@ def keyword_affinity(K, Phi, min_affinity=0.1):
     return cosine, p, valid
 
 # Border energy 계산
+# Ai에게 요구: keyword가 여러 community에 걸쳐 분포하는 정도를 정규화된 Shannon entropy로 측정하는 함수를 작성해달라고 함
 def border_energy(p):
     valid = np.isfinite(p).all(axis=1)
     energy = np.full(len(p), np.nan)
@@ -118,6 +122,7 @@ def border_energy(p):
     return energy
 
 # Novelty energy(새로운 분야 emerge에 대한 에너지)계산
+# Ai에게 요구: keyword 벡터의 reference space에 대한 직교투영 잔차의 제곱을 계산하는 함수를 작성해달라고 함
 def novelty_energy(K, Q):
     energy = np.clip(1 - np.sum((K @ Q)**2, axis=1), 0, 1)
     energy[np.linalg.norm(K, axis=1) <= 1e-12] = np.nan
@@ -125,6 +130,7 @@ def novelty_energy(K, Q):
     return energy
 
 # 새로운 keyword 등장
+# Ai에게 요구: 고정된 reference를 이용해 각 keyword의 contextual vector, affinity, border 및 novelty energy를 한꺼번에 계산하는 함수를 작성해달라고 함
 def analyze_keywords(G, model, reference, min_affinity=0.1):
     keywords, Y, _ = contextual_states(G, model, reference['mean'])
     K = normalize_rows(Y)
@@ -143,6 +149,7 @@ def paper_keyword_sets(papers):
         for paper in papers
     ]
 
+# Ai에게 요구: reference 이후 논문을 한데 모아 원래 표본 크기만큼 반복 무작위 추출하고 border 및 novelty energy의 null distribution을 구하는 함수를 작성해달라고 함
 def energy_null_model(
         papers_by_period, periods,
         model, reference,
@@ -219,6 +226,7 @@ def energy_null_model(
 
 # Hamiltonian 구현 ------------------------------------------------------------------
 
+# Ai에게 요구: community affinity를 가중치로 border와 novelty energy를 평균하여 on-site energy를 정의하는 함수를 작성해달라고 함
 def onsite_energy(B, border, novelty, lam=1.0):
 
     def weighted_energy(energy):
@@ -245,6 +253,7 @@ def onsite_energy(B, border, novelty, lam=1.0):
 
     return onsite, E_B, E_N
 
+# Ai에게 요구: keyword adjacency를 B.T @ A @ B로 community 수준으로 축약하고 affinity 합의 곱으로 정규화한 coupling을 계산하는 함수를 작성해달라고 함
 def effective_coupling(G, keywords, B):
 
     A = nx.to_scipy_sparse_array(
@@ -306,7 +315,9 @@ def projection_weighted_affinity(B, novelty):
     q = np.nan_to_num(q, nan=0.0)
 
     return B * q[:, None]
+
 # 신뢰성 검증 -------------------------------------------------------------------
+# Ai에게 요구(구현 목적을 바탕으로 재구성): 논문을 반복적으로 두 절반으로 나누어 border와 novelty energy의 표본 변동을 확인하는 함수를 작성해달라고 함
 def energy_fluctuation(papers, model, reference,
                        novelty_reference=0,
                        iterations=20,
@@ -362,6 +373,7 @@ def energy_fluctuation(papers, model, reference,
         for k, v in energies.items()
     }
 
+# Ai에게 요구: SentenceTransformer로 keyword를 embedding하되 이미 계산한 벡터는 cache에서 재사용하는 함수를 작성해달라고 함
 def encode_keywords(keywords, model):
 
     missing = sorted({

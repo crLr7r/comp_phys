@@ -8,6 +8,7 @@ import pickle
 import os
 from pathlib import Path
 
+# Ai에게 요구: 논문의 80%를 반복 추출해 Louvain clustering을 100회 수행하고 같은 community에 속할 확률을 consensus matrix로 계산하는 함수를 작성해달라고 함
 def consensus_clustering(papers, iterations=100,
                          sample_ratio=0.8,
                          min_node_count=3,
@@ -89,6 +90,7 @@ def consensus_clustering(papers, iterations=100,
 
     return P, T, keywords
 
+# Ai에게 요구: 지정한 기간의 논문을 불러와 consensus matrix를 계산하고 pkl로 저장하는 함수를 작성해달라고 함
 def save_consensus(start_year, end_year, subject, force=False):
 
     os.chdir(os.path.abspath(os.path.dirname(__file__)))
@@ -116,6 +118,7 @@ def save_consensus(start_year, end_year, subject, force=False):
             "keywords": keywords
         }, f)
 
+# Ai에게 요구: 저장된 consensus matrix와 관측 횟수, keyword 목록을 불러오는 함수를 작성해달라고 함
 def load_consensus(start_year, end_year, subject):
     path = f"consensus_data/{subject}_consensus_{start_year}_{end_year}.pkl"
 
@@ -125,6 +128,7 @@ def load_consensus(start_year, end_year, subject):
     return data["P"], data["T"], data["keywords"]
 
 # save와 load를 한꺼번에
+# Ai에게 요구: consensus 계산 및 저장, 불러오기, threshold 적용과 Louvain 분류를 한 번에 수행하는 함수를 작성해달라고 함
 def get_consensus_communities(start_year, end_year, subject,
                               threshold=0.2):
 
@@ -139,6 +143,7 @@ def get_consensus_communities(start_year, end_year, subject,
 
     return communities
 
+# Ai에게 요구: 논문을 무작위로 두 집단으로 나누어 각각 consensus clustering을 수행하고 community의 재현성을 비교할 자료를 반환하는 함수를 작성해달라고 함
 def split_consensus(start_year, end_year, subject,
                     seed=42, threshold=0.2):
 

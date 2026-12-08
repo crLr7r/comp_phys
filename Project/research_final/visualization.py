@@ -5,6 +5,7 @@ import numpy as np
 EVENT = 2004
 SUBJECT = 'graphite'
 
+# Ai에게 요구: keyword graph에서 community별 색상, 출현 빈도별 node 크기, weight별 edge 두께를 표시하는 함수를 작성해달라고 함
 def draw_network(G, communities):
     node_count = nx.get_node_attributes(G, 'count')
     if not node_count:
@@ -39,6 +40,7 @@ def draw_network(G, communities):
     plt.axis("off")
     plt.show()
 
+# Ai에게 요구: community를 node로 표현한 aggregated graph를 self-loop 없이 시각화하는 함수를 작성해달라고 함
 def draw_aggregated_network(H):
 
     # 시각화할 때만 self-loop 제거
@@ -90,6 +92,7 @@ def draw_aggregated_network(H):
     plt.axis("off")
     plt.show()
 
+# Ai에게 요구: consensus graph의 가장 큰 연결 성분을 선택할 수 있게 하고 community 색상과 중심 keyword를 표시하는 함수를 작성해달라고 함
 def draw_consensus_network(
     G,
     communities,
@@ -191,6 +194,7 @@ def draw_consensus_network(
     plt.tight_layout()
     plt.show()
 
+# Ai에게 요구: 관측 횟수가 부족한 원소를 제외하고 consensus probability matrix를 heatmap으로 표현하는 함수를 작성해달라고 함
 def draw_consensus_matrix(P, T):
     # 동시 관측 횟수가 너무 적은 경우 제외
     display = np.where(T >= 50, P, np.nan)
@@ -205,6 +209,7 @@ def draw_consensus_matrix(P, T):
     plt.title("Consensus matrix (1990-1992)")
     plt.show()
 
+# Ai에게 요구: 대각 및 중복 원소와 관측 횟수가 부족한 pair를 제외한 consensus probability histogram을 그리는 함수를 작성해달라고 함
 def draw_consensus_probablity(P, T, plot=True):
     # 대각 성분과 중복되는 하삼각 성분 제외
     mask = np.triu(np.ones(P.shape, dtype=bool), k=1)
@@ -215,6 +220,7 @@ def draw_consensus_probablity(P, T, plot=True):
         plt.ylabel("Number of keyword pairs")
         plt.show()
 
+# Ai에게 요구: border와 novelty energy의 연도별 추이와 breakthrough 시점을 표시하는 함수를 작성해달라고 함
 def draw_energy_trend(summary):
 
     fig, axes = plt.subplots(
@@ -253,6 +259,7 @@ def draw_energy_trend(summary):
     plt.show()
 
 
+# Ai에게 요구: 관측 energy와 null 평균 및 중앙 95% 범위, excess energy의 시간 변화를 비교하는 함수를 작성해달라고 함
 def draw_energy_null(summary, col):
 
     t = summary["year"]
@@ -304,6 +311,7 @@ def draw_energy_null(summary, col):
     plt.tight_layout()
     plt.show()
 
+# Ai에게 요구: 전체 표본 energy와 split-sample 평균 및 1 표준편차 범위를 비교하는 함수를 작성해달라고 함
 def draw_energy_fluctuation(summary):
 
     fig, axes = plt.subplots(
@@ -351,6 +359,7 @@ def draw_energy_fluctuation(summary):
     plt.tight_layout()
     plt.show()
 
+# Ai에게 요구: Hamiltonian의 diagonal과 off-diagonal 변화량을 각각 reference norm으로 나누어 비교하는 함수를 작성해달라고 함
 def draw_relative_perturbation(H0, hamiltonians):
 
     years = [np.mean(p) for p in hamiltonians]
@@ -389,6 +398,7 @@ def draw_relative_perturbation(H0, hamiltonians):
     plt.show()
 
 
+# Ai에게 요구: coupling을 평균 scale과 상대적인 structure로 분해하여 각각의 reference 대비 변화를 그리는 함수를 작성해달라고 함
 def draw_coupling_decomposition(J0, hamiltonians):
 
     years = [np.mean(p) for p in hamiltonians]
@@ -431,6 +441,7 @@ def draw_coupling_decomposition(J0, hamiltonians):
     plt.tight_layout()
     plt.show()
 
+# Ai에게 요구: 평균 coupling으로 정규화한 뒤 각 community pair의 reference 대비 연결 강도 변화를 heatmap으로 그리는 함수를 작성해달라고 함
 def draw_coupling_structure(J0, hamiltonians):
 
     years = [np.mean(p) for p in hamiltonians]
@@ -485,6 +496,7 @@ def draw_coupling_structure(J0, hamiltonians):
     plt.tight_layout()
     plt.show()
 
+# Ai에게 요구: Hamiltonian의 eigenenergy, 최저 spectral gap 및 전체 bandwidth의 시간 변화를 그리는 함수를 작성해달라고 함
 def draw_eigenspectrum(H0, hamiltonians):
 
     years = np.array([np.mean(p) for p in hamiltonians])
@@ -531,6 +543,7 @@ def draw_eigenspectrum(H0, hamiltonians):
     plt.tight_layout()
     plt.show()
 
+# Ai에게 요구: 최저 eigenenergy를 제외한 spectrum, 인접 gap 및 bandwidth의 변화를 그리는 함수를 작성해달라고 함
 def draw_reduced_eigenspectrum(H0, hamiltonians):
 
     years = np.array([np.mean(p) for p in hamiltonians])
@@ -593,6 +606,7 @@ def draw_reduced_eigenspectrum(H0, hamiltonians):
     #
     # for weight in weights: print(weight[3])
 
+# Ai에게 요구: 특정 eigenstate와 다음 시점의 모든 eigenstate 사이의 squared overlap을 heatmap으로 나타내는 함수를 작성해달라고 함
 def draw_eigenstate_overlap(hamiltonians, n=3):
 
     years = np.array([np.mean(p) for p in hamiltonians])
@@ -633,6 +647,7 @@ def draw_eigenstate_overlap(hamiltonians, n=3):
     plt.tight_layout()
     plt.show()
 
+# Ai에게 요구: 인접 시점 eigenbasis의 squared overlap으로 평균 정규화 Shannon entropy를 계산해 시간에 따라 그리는 함수를 작성해달라고 함
 def draw_eigenstate_mixing(hamiltonians):
 
     periods = sorted(hamiltonians)

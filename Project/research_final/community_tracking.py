@@ -46,6 +46,7 @@ def similarity_matrix(communities1, communities2):
 
     return matrix
 
+# Ai에게 요구: keyword의 출현 빈도를 반영한 weighted Jaccard similarity matrix를 계산하는 함수를 작성해달라고 함
 def weighted_similarity_matrix(
         communities1, communities2,
         node_count1, node_count2, normalize=True):
@@ -100,6 +101,7 @@ if __name__ == "__main__":
     # )
 
     # Weighted Jaccard similarity
+    # Ai에게 요구: 두 기간의 weighted Jaccard similarity를 계산하여 heatmap으로 비교하는 코드를 작성해달라고 함
     matrix = weighted_similarity_matrix(
         data1["communities"],
         data2["communities"],
